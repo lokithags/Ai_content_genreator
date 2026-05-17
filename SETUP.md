@@ -15,14 +15,25 @@ This project is an AI-powered content and image generator. It consists of a Reac
    cd backend
    ```
 
-2. Install the required Python packages:
+2. Create a virtual environment using `uv`:
    ```bash
-   pip install -r requirements.txt
-   # Or using uv:
-   # uv pip install -r requirements.txt
+   uv venv
    ```
 
-3. Configure your Environment Variables:
+3. Activate the virtual environment (optional depending on your terminal, but recommended):
+   ```bash
+   # On Windows:
+   .venv\Scripts\activate
+   # On macOS/Linux:
+   source .venv/bin/activate
+   ```
+
+4. Install the required Python packages:
+   ```bash
+   uv pip install -r requirements.txt
+   ```
+
+5. Configure your Environment Variables:
    Create a `.env` file in the `backend` directory with the following API keys:
    ```env
    GOOGLE_API_KEY=your_google_gemini_api_key
