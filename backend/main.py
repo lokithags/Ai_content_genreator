@@ -246,40 +246,56 @@ class GenerateImageRequest(BaseModel):
 # Helper: Generate Image
 # =========================
 
-def generate_image(prompt: str):
-    from huggingface_hub import InferenceClient
+async def generate_image(prompt: str):
+    import asyncio
+    import uuid
+    import os
+    import requests
+
     logger.info(f"Starting generate_image with prompt: '{prompt}'")
     try:
-        token = os.environ.get("HF_TOKENS") or os.environ.get("HF_TOKEN")
-        if not token:
-            logger.error("HuggingFace token (HF_TOKENS / HF_TOKEN) is missing in environment variables.")
-        else:
-            logger.info("HuggingFace token found. Initializing InferenceClient...")
+        api_key = os.getenv("CLIPDROP_API_KEY")
+        if not api_key:
+            logger.error("CLIPDROP_API_KEY is missing.")
+            return None
+
+        # Mask the API key for secure logging
+        masked_key = f"{api_key[:5]}...{api_key[-4:]}" if len(api_key) > 9 else "***"
+        logger.info(f"Using CLIPDROP_API_KEY for img gen: {masked_key}")
+
+        # Append safety and clothing constraints to the user's prompt without using NSFW trigger words
+        safe_prompt = f"{prompt}. Ensure any people depicted are fully clothed in professional, modest attire."
+
+        logger.info("Sending image generation request to Clipdrop...")
+        
+        def run_gen():
+            r = requests.post(
+                'https://clipdrop-api.co/text-to-image/v1',
+                files = {
+                    'prompt': (None, safe_prompt, 'text/plain')
+                },
+                headers = { 'x-api-key': api_key }
+            )
+            if r.ok:
+                return r.content
+            else:
+                logger.error(f"Clipdrop API error: {r.status_code} - {r.text}")
+                r.raise_for_status()
+                
+        image_bytes = await asyncio.to_thread(run_gen)
+        
+        if not image_bytes:
+            return None
             
-        client = InferenceClient(
-            provider="fal-ai",
-            api_key=token,
-        )
+        filename = f"{uuid.uuid4()}.jpg"
+        filepath = os.path.join("static", "images", filename)
         
-        logger.info("Sending text_to_image request to fal-ai (black-forest-labs/FLUX.1-dev)...")
-        # output is a PIL.Image object
-        image = client.text_to_image(
-            prompt,
-            model="black-forest-labs/FLUX.1-dev",
-        )
-        
-        logger.info("Image received successfully. Saving to disk...")
-        filename = f"{uuid.uuid4()}.png"
-        filepath = os.path.join(
-            "static",
-            "images",
-            filename
-        )
-        
-        image.save(filepath)
+        with open(filepath, "wb") as f:
+            f.write(image_bytes)
+            
         logger.info(f"Image saved locally to: {filepath}")
-            
         return filename
+
     except Exception as e:
         logger.error(f"IMAGE ERROR during generation or saving: {e}", exc_info=True)
         return None
@@ -303,10 +319,7 @@ async def generate_content(
     )
     logger.info(f"Constructed Image Prompt: {image_prompt}")
 
-    filename = await asyncio.to_thread(
-        generate_image,
-        image_prompt
-    )
+    filename = await generate_image(image_prompt)
 
     if not filename:
         logger.error("generate_image returned None. Aborting request and returning 500 error.")
