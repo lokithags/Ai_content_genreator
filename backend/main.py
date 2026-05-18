@@ -236,6 +236,7 @@ class GenerateRequest(BaseModel):
     prompt: str
     tone: str = "professional"
     domain: str = "general"
+    type: str = "post" # can be "post" or "script"
 
 
 class GenerateImageRequest(BaseModel):
@@ -310,46 +311,65 @@ async def generate_content(
     request: GenerateRequest,
     req: Request
 ):
-    logger.info(f"Received /api/generate request. Domain: {request.domain}, Tone: {request.tone}")
+    logger.info(f"Received /api/generate request. Domain: {request.domain}, Tone: {request.tone}, Type: {request.type}")
     logger.info(f"Original User Prompt: {request.prompt}")
 
-    image_prompt = (
-        f"Highly detailed professional image about: "
-        f"{request.prompt[:150]}"
-    )
-    logger.info(f"Constructed Image Prompt: {image_prompt}")
-
-    filename = await generate_image(image_prompt)
-
-    if not filename:
-        logger.error("generate_image returned None. Aborting request and returning 500 error.")
-        raise HTTPException(
-            status_code=500,
-            detail="Image generation failed"
+    image_url = None
+    if request.type == "post":
+        image_prompt = (
+            f"Highly detailed professional image about: "
+            f"{request.prompt[:150]}"
         )
+        logger.info(f"Constructed Image Prompt: {image_prompt}")
 
-    logger.info(f"Image generation step passed. Filename: {filename}")
-    base_url = str(req.base_url).rstrip("/")
+        filename = await generate_image(image_prompt)
 
-    image_url = f"{base_url}/static/images/{filename}"
-    logger.info(f"Constructed Image URL: {image_url}")
+        if not filename:
+            logger.error("generate_image returned None. Aborting request and returning 500 error.")
+            raise HTTPException(
+                status_code=500,
+                detail="Image generation failed"
+            )
 
-    final_prompt = f"""
-    Act as an expert in {request.domain}.
+        logger.info(f"Image generation step passed. Filename: {filename}")
+        base_url = str(req.base_url).rstrip("/")
+        image_url = f"{base_url}/static/images/{filename}"
+        logger.info(f"Constructed Image URL: {image_url}")
 
-    Tone: {request.tone}
+        final_prompt = f"""
+        Act as an expert in {request.domain}.
 
-    Topic:
-    {request.prompt}
+        Tone: {request.tone}
 
-    Write high-quality, engaging content suitable for a social media upload. Keep it minimal and concise, strictly maximum 3 paragraphs. Do not output any meta-commentary, rationales, or explanations. Just the content.
-    """
+        Topic:
+        {request.prompt}
+
+        Write high-quality, engaging content suitable for a social media upload. Keep it minimal and concise, strictly maximum 3 paragraphs. Do not output any meta-commentary, rationales, or explanations. Just the content.
+        """
+    else:
+        final_prompt = f"""
+        Act as an expert scriptwriter and director in {request.domain}.
+
+        Tone: {request.tone}
+
+        Topic:
+        {request.prompt}
+
+        Please write a script for a video shoot (like a YouTube video or a Reel).
+        Requirements:
+        - Include a plot summary at the beginning.
+        - Write clear lines of script, but DO NOT mention specific person names (just indicate speaker role like "SPEAKER").
+        - Include time slots or timestamps if required.
+        - Include visual cues or actions for each scene.
+        Do not output any meta-commentary or rationales. Just the script and plot.
+        """
 
     async def event_generator():
 
-        # Send image first
-        image_data = json.dumps({'type': 'image', 'url': image_url})
-        yield f"data: {image_data}\n\n"
+        # Send image first if post
+        if image_url:
+            image_data = json.dumps({'type': 'image', 'url': image_url})
+            yield f"data: {image_data}\n\n"
 
         # Stream text
         try:

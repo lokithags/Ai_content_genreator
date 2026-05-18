@@ -2,6 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles, Wand2, CheckCircle2, AlertCircle, Copy, Download, RefreshCw, Facebook, Instagram, Twitter, Linkedin, MessageCircle, Heart, Repeat, Share, Bookmark } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
+import JSZip from 'jszip';
+import { saveAs } from 'file-saver';
 
 type Platform = 'raw' | 'twitter' | 'instagram' | 'linkedin' | 'facebook';
 
@@ -14,10 +16,12 @@ export default function App() {
   const [result, setResult] = useState<{ content: string; image_url: string; processed_prompt: string } | null>(null);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [platform, setPlatform] = useState<Platform>('raw');
+  const [contentType, setContentType] = useState<'post' | 'script'>('post');
 
-  const handleGenerate = async () => {
+  const handleGenerate = async (type: 'post' | 'script') => {
     if (!prompt.trim()) return;
     
+    setContentType(type);
     setStatus('generating');
     setResult(null);
     setImageLoaded(false);
@@ -27,7 +31,7 @@ export default function App() {
       const response = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, tone, domain }),
+        body: JSON.stringify({ prompt, tone, domain, type }),
       });
       
       if (!response.ok) throw new Error('API Error');
@@ -61,6 +65,9 @@ export default function App() {
                   } else if (data.type === 'text') {
                     currentText += data.content;
                     setResult(prev => prev ? { ...prev, content: currentText } : { content: currentText, image_url: "", processed_prompt: prompt });
+                    if (type === 'script') setStatus('done');
+                  } else if (data.type === 'done') {
+                    setStatus('done');
                   } else if (data.type === 'error') {
                     console.error("Streaming error:", data.content);
                   }
@@ -84,6 +91,27 @@ export default function App() {
       navigator.clipboard.writeText(textToCopy).then(() => {
         alert("Copied to clipboard!");
       });
+    }
+  };
+
+  const handleDownloadZip = async () => {
+    if (!result) return;
+    try {
+      const zip = new JSZip();
+      
+      zip.file("content.txt", result.content);
+      
+      if (result.image_url) {
+        const response = await fetch(result.image_url);
+        const blob = await response.blob();
+        zip.file("image.jpg", blob);
+      }
+      
+      const content = await zip.generateAsync({ type: "blob" });
+      saveAs(content, "post-content.zip");
+    } catch (e) {
+      console.error("Failed to generate zip", e);
+      alert("Failed to download zip file.");
     }
   };
 
@@ -171,16 +199,29 @@ export default function App() {
                     </div>
                   </div>
 
-                  <button 
-                    onClick={handleGenerate}
-                    disabled={!prompt.trim()}
-                    className="w-full py-4 rounded-xl bg-gradient-to-r from-indigo-500 to-pink-500 text-white font-bold flex flex-col items-center justify-center gap-1 hover:opacity-90 transition-all active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none shadow-lg shadow-indigo-500/25"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Wand2 size={20} />
-                      <span>Generate Content</span>
-                    </div>
-                  </button>
+                  <div className="grid grid-cols-2 gap-4">
+                    <button 
+                      onClick={() => handleGenerate('post')}
+                      disabled={!prompt.trim()}
+                      className="w-full py-4 rounded-xl bg-gradient-to-r from-indigo-500 to-pink-500 text-white font-bold flex flex-col items-center justify-center gap-1 hover:opacity-90 transition-all active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none shadow-lg shadow-indigo-500/25"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Wand2 size={20} />
+                        <span>Generate Post</span>
+                      </div>
+                    </button>
+                    
+                    <button 
+                      onClick={() => handleGenerate('script')}
+                      disabled={!prompt.trim()}
+                      className="w-full py-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-500 text-white font-bold flex flex-col items-center justify-center gap-1 hover:opacity-90 transition-all active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none shadow-lg shadow-cyan-500/25"
+                    >
+                      <div className="flex items-center gap-2">
+                        <MessageCircle size={20} />
+                        <span>Generate Script</span>
+                      </div>
+                    </button>
+                  </div>
                 </div>
               </motion.div>
             )}
@@ -231,28 +272,44 @@ export default function App() {
                   {platform === 'raw' && (
                     <div className="bg-gray-900/60 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
                       <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
-                        <span className="font-medium flex items-center gap-2 text-indigo-300"><CheckCircle2 size={18}/> Generated Output</span>
-                        <button onClick={handleCopy} className="p-2 hover:bg-white/10 rounded-lg text-gray-400 transition-colors"><Copy size={16}/></button>
+                        <span className="font-medium flex items-center gap-2 text-indigo-300">
+                          <CheckCircle2 size={18}/> {contentType === 'script' ? 'Generated Script' : 'Generated Output'}
+                        </span>
+                        <div className="flex gap-2">
+                          {contentType === 'script' ? (
+                            <button onClick={handleCopy} className="flex items-center gap-2 px-3 py-1.5 bg-white/10 hover:bg-white/20 rounded-lg text-sm text-gray-200 transition-colors">
+                              <Copy size={14}/> Copy Script
+                            </button>
+                          ) : (
+                            <button onClick={handleDownloadZip} className="flex items-center gap-2 px-3 py-1.5 bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/30 rounded-lg text-sm text-indigo-300 transition-colors">
+                              <Download size={14}/> Download Zip
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <div className="p-6 md:p-8">
-                        <div className="mb-8 rounded-xl overflow-hidden bg-gray-950 relative min-h-[300px] flex items-center justify-center border border-white/5">
-                          {!imageLoaded && (
-                            <div className="absolute inset-0 flex flex-col items-center justify-center text-pink-400 z-10 bg-gray-900">
-                              <RefreshCw className="animate-spin w-8 h-8 mb-4" />
-                              <span className="text-sm font-medium">Rendering Image...</span>
-                            </div>
-                          )}
-                          <img 
-                            src={result.image_url} 
-                            alt="Generated" 
-                            className={`w-full h-auto object-cover transition-opacity duration-1000 ${imageLoaded ? 'opacity-100' : 'opacity-0'}`}
-                            onLoad={() => setImageLoaded(true)} 
-                          />
-                        </div>
+                        {contentType === 'post' && (
+                          <div className="mb-8 rounded-xl overflow-hidden bg-gray-950 relative min-h-[300px] flex items-center justify-center border border-white/5">
+                            {!imageLoaded && (
+                              <div className="absolute inset-0 flex flex-col items-center justify-center text-pink-400 z-10 bg-gray-900">
+                                <RefreshCw className="animate-spin w-8 h-8 mb-4" />
+                                <span className="text-sm font-medium">Rendering Image...</span>
+                              </div>
+                            )}
+                            {result.image_url && (
+                              <img 
+                                src={result.image_url} 
+                                alt="Generated" 
+                                className={`w-full h-auto object-cover transition-opacity duration-1000 ${imageLoaded ? 'opacity-100' : 'opacity-0'}`}
+                                onLoad={() => setImageLoaded(true)} 
+                              />
+                            )}
+                          </div>
+                        )}
                         
-                        {/* Only show text once image has loaded */}
-                        <div className={`prose prose-invert prose-indigo max-w-none transition-opacity duration-1000 ${imageLoaded ? 'opacity-100' : 'opacity-0'}`}>
-                          {imageLoaded ? <ReactMarkdown>{result.content}</ReactMarkdown> : null}
+                        {/* Only show text once image has loaded (if post) or immediately (if script) */}
+                        <div className={`prose prose-invert prose-indigo max-w-none transition-opacity duration-1000 ${(contentType === 'script' || imageLoaded) ? 'opacity-100' : 'opacity-0'}`}>
+                          {(contentType === 'script' || imageLoaded) ? <ReactMarkdown>{result.content}</ReactMarkdown> : null}
                         </div>
                       </div>
                     </div>
